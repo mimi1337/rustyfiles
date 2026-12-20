@@ -1,0 +1,88 @@
+name: Build artifacts
+
+# A build by hand (Actions > Build artifacts > Run workflow, branch picked): the Windows EXE and
+# the Linux binaries and packages of that branch, uploaded as run artifacts to download. Not a
+# release: no packing with Velopack, no signing, no tag needed.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    name: Windows x64 (EXE)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        # the "stable" branch, pinned to its commit (pinned, it needs the toolchain named)
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+      - name: Build cache
+        # v2, pinned to its commit
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: release-x64
+      - name: Build
+        run: cargo build --release --locked -p rf-app -p rf-dialog
+      - name: Collect files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/rustyfiles.exe, target/release/directlook.exe, target/release/rustyfiles_dialog.dll, LICENSE dist
+      - name: Upload
+        # v7.0.2, pinned to its commit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rustyfiles-windows-x64
+          path: dist/*
+          if-no-files-found: error
+
+  linux-x64:
+    name: Linux x64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfreetype-dev libfontconfig1-dev rpm file
+      - uses: actions/checkout@v4
+      - name: Rust
+        # the "stable" branch, pinned to its commit (pinned, it needs the toolchain named)
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+      - name: Build cache
+        # v2, pinned to its commit
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: linux-app
+      - name: Build
+        run: cargo build --release --locked -p rf-app --bin rustyfiles --bin directlook
+      - name: Packages (deb, rpm, AppImage)
+        run: |
+          ./packaging/linux/build-deb.sh
+          ./packaging/linux/build-rpm.sh
+          ./packaging/linux/build-appimage.sh
+          mkdir dist-bin dist
+          cp target/release/rustyfiles target/release/directlook dist-bin/
+          cp target/linux-deb/rustyfiles_*.deb dist/
+          cp target/linux-rpm/rpmbuild/RPMS/x86_64/rustyfiles-*.rpm dist/
+          cp target/linux-appimage/rustyfiles-*-x86_64.AppImage dist/
+      - name: Upload binaries
+        # v7.0.2, pinned to its commit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rustyfiles-linux-x64-binaries
+          path: dist-bin/*
+          if-no-files-found: error
+      - name: Upload packages
+        # v7.0.2, pinned to its commit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rustyfiles-linux-x64-packages
+          path: dist/*
+          if-no-files-found: error
