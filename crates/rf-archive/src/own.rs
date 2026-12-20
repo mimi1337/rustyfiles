@@ -2,7 +2,6 @@
 //! low priority and are written straight to their final files; the calling thread only
 //! reports progress and relays cancellation.
 
-use std::borrow::Cow;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -60,9 +59,12 @@ fn unsupported(what: &str) -> String {
 }
 
 /// The member's name: for ZIP names without the UTF-8 flag, decoded with the user's legacy
-/// OEM code page (what Explorer does) instead of rarchive's code page 437.
+/// OEM code page (what Explorer does) instead of rarchive's code page 437 — but a name the
+/// archive itself proved (a Unicode Path extra field matching the stored name's CRC, or the
+/// UTF-8 flag) is rarchive's already and stays (issue 4346: a Shift-JIS name with a valid
+/// Unicode Path field came out as mojibake twice over, in the list and after extracting).
 pub(crate) fn display_name(e: &rarchive::Entry) -> String {
-    names::entry_name(&e.raw_name, Cow::Borrowed(&e.name)).into_owned()
+    names::entry_name_of_reader(&e.raw_name, &e.name, e.is_dir)
 }
 
 /// Modification time: the absolute one when stored, else the DOS local time.
